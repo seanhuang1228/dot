@@ -29,7 +29,8 @@ are written down.
 
 ## Mockups (step 3, before anything else)
 
-When the entry cites a mockup under `docs/design/<issue>/mockup/`, the plan's first
+When the entry cites a mockup (by its path, wherever it lives — a design repo,
+a path the user gave; it is never copied into the work directory), the plan's first
 job is to extract its design tokens — colors, spacing, type sizes, radii,
 breakpoints — from the mockup's CSS into the parameter table, source column
 `from mockup`. Implementation uses those values. Never substitute a "close enough"

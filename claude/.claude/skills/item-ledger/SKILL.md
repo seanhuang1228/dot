@@ -1,14 +1,20 @@
 ---
 name: item-ledger
-description: Numbering and recording rules for trackable items (findings, tasks, questions, decisions, risks, ideas, features). Use whenever a response would hand the user 4+ trackable items at once, when the user mentions an item ID like F-07 or T-03, or when the user says "record this", "track these", or "add to the ledger". Keeps a docs/ledger/ directory per project (index + optional per-item detail files) so items can be referenced by short stable IDs instead of re-described.
+description: Numbering and recording rules for trackable items (findings, tasks, questions, decisions, risks, ideas, unverified premises) inside one issue's working ledger. Use whenever a response would hand the user 4+ trackable items at once, when the user mentions an item ID like F-07 or T-03, or when the user says "record this", "track these", or "add to the ledger". The ledger is a working file in the issue's work directory, outside git; at close every open item goes to the repo's tracker or the MR description, and the file is deleted.
 ---
 
 # Item Ledger
 
 When work produces many items at once (review findings, open questions, follow-up
 tasks), the user cannot trace them from chat scrollback. Every trackable item gets
-a short stable ID and one line in a ledger file. Later, the user or any agent
-refers to the item by ID alone.
+a short stable ID and one line in the issue's ledger file. Later, the user or any
+agent refers to the item by ID alone.
+
+The ledger is **scoped to one issue and lives exactly as long as it**. There is no
+repo-level ledger in this workflow: what the system is lives in the repo's spec,
+settled decisions live in the repo's decision record, and work still to do lives in
+the repo's tracker (or, when the repo has none, in the MR description). The ledger
+is the scratch book between those three.
 
 ## ID grammar
 
@@ -24,55 +30,45 @@ refers to the item by ID alone.
 
 ### Category registry
 
-| Code | Meaning  | Typical source                                  |
-| ---- | -------- | ----------------------------------------------- |
-| `F`  | Finding  | Code review, investigation, audit output        |
-| `T`  | Task     | Work someone must do                            |
-| `Q`  | Question | Needs an answer from the user or a peer         |
-| `D`  | Decision | A choice that was made, with its why            |
-| `R`  | Risk     | Known hazard, not yet a task                    |
-| `I`  | Idea     | Maybe later; explicitly not committed           |
-| `FT` | Feature  | Committed unit of product work, usually graduated from an `I` |
+| Code | Meaning    | Typical source                                   | At close |
+| ---- | ---------- | ------------------------------------------------ | --- |
+| `F`  | Finding    | Phase check, review, investigation               | open → ticket or follow-up line |
+| `T`  | Task       | Work someone must do                             | open → ticket or follow-up line |
+| `Q`  | Question   | Needs an answer from the user                    | must be closed; open → reported |
+| `D`  | Decision   | A choice made, with its rejected alternative     | already recorded elsewhere; pointer only |
+| `R`  | Risk       | Known hazard, not yet a task                     | open → ticket or follow-up line |
+| `I`  | Idea       | Maybe later; explicitly not committed            | open → ticket or follow-up line |
+| `U`  | Unverified | A premise research could not confirm             | open → ticket or follow-up line |
 
-Adding a category is allowed but rare: pick an unused uppercase letter (or a
-short unique code like `FT`), add a row to the ledger's registry section first,
-then mint IDs. Never repurpose a code.
+Adding a category is allowed but rare: pick an unused uppercase letter, add a row
+to the ledger's registry section first, then mint IDs. Never repurpose a code.
 
-### Graduation (I → FT)
+## Qualified ids
 
-When an idea is committed to be built, it graduates:
+Inside the issue (its work directory, its orchestra, a session whose brief names the
+issue) ids are unqualified: `F-03`. From anywhere else an issue item is written
+`42/F-03`. The ledger file is deleted at close, so a qualified id in a durable
+place (spec, code, a decision record) would dangle — **never cite a ledger id from
+anything that outlives the issue**. Cite the decision record's own id instead (see
+`D` below), or carry the fact itself.
 
-1. In the same edit: mint `FT-NN`, and close the source `I` item as
-   `dropped — superseded by FT-NN`. At any moment one piece of work has exactly
-   one live item; two live items for the same thing will diverge.
-2. The FT line links to where its spec lives (a section in the project's living
-   spec doc, a plan file — whatever the project uses). The ledger line is the
-   pointer, never the spec.
-3. `FT` status flips open → done exactly once, when the work lands. In-flight
-   progress lives in the project's status doc, not on the FT line — status in
-   two places goes stale in one of them.
-4. A real ruling made on the way (chose O2 over O1, and the why matters later)
-   is a separate `D` item. "We decided to build it" is not — the FT's existence
-   already records that.
+## `D` rows point, they don't hold
 
-## Ledger vs living docs
+A decision is settled the moment it is made, and it is recorded **where the repo
+records decisions** — the repo's CLAUDE.md says where and in what shape (an ADR
+directory, a decisions file, whatever the repo keeps); the main session asked the
+user at intake when the repo didn't say. The ledger's `D` row is the pointer:
 
-The ledger is an account book, not a log and not documentation. Three tenses,
-three homes:
+```
+- D-03 done — 統一格式數值用 string，否決 f64 (→ docs/adr/data/42-decimal-as-string.md)
+```
 
-- **Spec / design doc — present tense.** What the thing is and why it's shaped
-  this way. Rewritten in place; must always be correct; old content disappears
-  on rewrite.
-- **Status doc — present progressive.** How far along; changes most often.
-- **Ledger — the books.** Every trackable point that came up along the way.
-  Closed items are never deleted or edited — when the spec is rewritten, the
-  ledger is the only place "what we considered and why, at the time" survives.
-  (An issue ledger is the exception: it is a working file that is emptied into the
-  repo-level books and deleted at close — see below.)
+Write the record on the issue branch, in the same commit series as the work it
+governs, not at close. Spec text and code cite the record's id, never `D-03`.
 
-Final facts go to the spec; rejected options, Q&A, and risk calls stay in the
-ledger. Never answer "what is this system like now" from the ledger — that's
-the spec's job. Each direction held by one side means no fact lives twice.
+A repo that has no decision record (the user said "not needed" at intake) keeps
+decisions in the ledger only; they are deleted with it. That is the user's call,
+made once per repo, and the orchestra does not second-guess it per decision.
 
 ## Immutability rules
 
@@ -81,138 +77,44 @@ These make an ID safe to say in chat weeks later:
 1. **Never reuse** a number, even after an item is dropped.
 2. **Never renumber** existing items, even if the list looks sparse.
 3. A cancelled item keeps its ID with status `dropped` — it is a tombstone,
-   not a free slot. The one place `dropped` is *not* used is an issue ledger's
-   close: items are lifted or re-minted there, never tombstoned, because the file
-   itself is about to go.
+   not a free slot.
 4. Cross-reference between items inline by ID: `blocks T-03`, `answers Q-01`.
 
-## Three files, one writer each
-
-Parallel branches minting into one file collide on the counter and conflict on
-every rebase, so a repo splits its books three ways and each file has exactly one
-writer:
-
-| file | path | writer | holds |
-| --- | --- | --- | --- |
-| repo ledger | `docs/ledger/LEDGER.md` | the repo's main session, on its rolling `chore/ledger` branch + one MR (nothing is ever pushed to `main`) | the live list: `I`, `FT`, `T`, repo-level `R`, `pre-existing:` `F` |
-| decisions | `docs/ledger/decisions.md` | same session, same branch | the ADR log: every `D` ever settled, append-only, grouped by issue |
-| issue ledger | `docs/design/<id>-<slug>/ledger.md` | that issue's orchestra, on the issue branch | that issue's `F`, `T`, `Q`, `D`, `R` — **a working file, deleted at close** |
-
-Resolution: inside an issue directory (or a session whose brief names one), the
-issue ledger is *the* ledger — IDs are unqualified (`F-03`). From anywhere else, an
-issue item is written `42/F-03`, and that qualified form is permanent: an item
-lifted out of an issue at close keeps it. Repo-level items are never qualified.
-Workers, sub-issue sessions, and subagents don't write any of the three: they
-report, the owner mints. (A project CLAUDE.md may name different paths; the
-one-writer rule stays.)
-
-Layout of either:
+## Where it lives
 
 ```
-<ledger dir>/
-  LEDGER.md      # repo level — the live list, one line per item
-  decisions.md   # repo level — the ADR log, append-only, grouped by issue
-  ledger.md      # issue level — same format, lower-case to tell them apart at a glance
+<main checkout>/.claude/work/<id>-<slug>/
+  ledger.md      # the index — one line per item, the only source of status and counters
   F-07.md        # detail file — only for items too complex for one line
   Q-02.md
 ```
 
-### The issue ledger is a working file
-
-It exists for the length of the issue and then stops existing. At close — `/sweep`,
-after the MR is merged — every item goes to the destination in the table below and
-the file is deleted, in the same `chore/ledger` batch that carries the lift. Git
-history keeps the working file; nothing is lost, it just stops sitting in the tree.
-
-This is the one exception to "closed items are never deleted": an issue ledger is
-not an archive, it is scratch space with a known end date. Left in place it turns
-into a pile of `open` rows nobody will ever read again. What stays forbidden is
-dropping an item *silently* — hence every class below has a destination, and none
-of them is "ignore" or "if it deserves to outlive the issue".
-
-### Where each class goes at close
-
-| class | destination | id |
-| --- | --- | --- |
-| `D` | lifted verbatim into `docs/ledger/decisions.md`, under that issue's section | unchanged — `42/D-03` |
-| `T`, `FT`, `I` | a Task in Triage, when the repo has a task system; otherwise lifted verbatim into `LEDGER.md` | Task cites `42/T-01`; lifted keeps `42/T-01` |
-| `R`, `F` | re-minted in `LEDGER.md` as a watch-list row citing its source | new repo id — `R-36`, `pre-existing:` `F-12` |
-| `Q` | not tracked anywhere; one still `open` at close is reported to the user | — |
-
-`D` travels whole — a decision is settled by definition, and every one of them is
-part of the record. For the other classes only `open` and `blocked` rows travel: a
-`T` finished inside the issue, an `F` fixed by the phase that found it, an `R`
-closed by a design change have nothing left to carry, and git history holds the
-row.
-
-Two verbs, and the difference between them is the whole rule:
-
-- **Lift** — the row moves exactly as written, id included. `42/D-03` stays
-  `42/D-03` in the ADR log, forever, because spec text, code comments, and commit
-  messages already cite it. Never renumber a lifted item: not to tidy a sequence,
-  not to fold it into the repo counters, not ever.
-- **Re-mint** — `R` and `F` are a watch list, looked up when something breaks and
-  cited by nothing. They join one flat repo-level list that main scans, so they get
-  a new repo id and the line carries `42/R-01` as its source. The trail back to the
-  issue survives in the citation, not in the id.
-
-`R` and `F` never become GitLab issues or Tasks. They are not actionable now; as
-child work items they would hold an issue tree open forever and a stale-activity
-patrol would report them on every run.
-
-### Does this repo have a task system?
-
-The repo's `CLAUDE.md` says so — it names the integration and the skill that
-drives it (a Lark Tasks board, a Jira project, whatever it is). Nothing names one
-→ the repo has no task system, and `T`/`FT`/`I` are lifted verbatim into
-`LEDGER.md` exactly like `D`. A repo that grows a task system later changes
-nothing about what was already lifted.
-
-### `decisions.md` layout
-
-Append-only. One section per issue in ascending issue order, newest decision first
-inside a section, plus a `## repo` section at the top for decisions made outside
-any issue (main's own rulings, which keep their unqualified `D-xx` ids and their
-counter in `LEDGER.md`'s `next:` line):
-
-```markdown
-# Decisions
-
-Lifted from issue ledgers at close. Ids are permanent — never renumbered.
-
-## repo
-- D-02 — ledger split three ways; the issue ledger dies at close (2026-09-30)
-
-## #8 market-v2
-- 8/D-31 — 統一格式數值用 string，精度直接帶交易所字串；否決 f64
-- 8/D-30 — 每個交易所一條 ws 連線，不共用
-```
-
-Nobody reads this file top to bottom. It is grepped by id (`grep -rn '8/D-31'`) or
-read one issue section at a time. `LEDGER.md` stays the file main opens every
-session; `decisions.md` is opened only when an id comes up.
-
-The `next:` line at the top of `decisions.md` counts the `## repo` section and
-nothing else — issue-scoped `D` ids are minted by orchestras in their own ledgers
-and arrive here already numbered. `LEDGER.md`'s `next:` line has no `D`.
+The work directory is outside git (gitignored, beside `.claude/worktrees/`). From a
+worktree, find it with `$(git rev-parse --path-format=absolute --git-common-dir)/../.claude/work/`.
+One writer: the issue's orchestra. Workers, sub-issue sessions, and subagents
+report; the orchestra mints. (Standalone `/phased-implementation` runs with no
+orchestra keep a ledger in their own `.claude/work/plan-<slug>/` and are their own
+writer.)
 
 - The **index** is the single source of truth for existence, status, and counters.
 - A **detail file** is optional, named exactly `<ID>.md`, created only when an
   item genuinely needs more than the index line (long analysis, reproduction
   steps, option comparison, quotes). Most items should not have one.
-- Detail files never duplicate status — status lives only in the index, so it
-  cannot go stale in two places. Detail file holds title + body + references.
+- Detail files never duplicate status — status lives only in the index.
 - When a detail file exists, its index line ends with `(→ F-07.md)`.
 - Dropped items keep their detail file — tombstone includes the body.
 
 ```markdown
-# Ledger
+# Ledger — #42 multi-exchange
 
-next: F=08 T=04 Q=03 D=02 R=01 I=01
+next: F=08 T=04 Q=03 D=04 R=02 I=01 U=02
 
 ## F — Findings
 - F-07 open — gateway drops SSE heartbeat under proxy buffering (services/gateway/src/sse.rs:41)
 - F-06 done — billing idempotency key missing unique index
+
+## D — Decisions
+- D-03 done — 統一格式數值用 string，否決 f64 (→ docs/adr/data/42-decimal-as-string.md)
 
 ## T — Tasks
 - T-03 blocked — add retry to news fetcher; blocks on Q-02
@@ -221,13 +123,43 @@ next: F=08 T=04 Q=03 D=02 R=01 I=01
 Format rules:
 
 - The `next:` line holds the next unminted number per category. Update it in the
-  same edit that mints an ID — it is the single source of truth for counters.
+  same edit that mints an ID. It is a working file with one writer, so a counter
+  here collides with nothing.
 - One line per item: `- <ID> <status> — <short title, ≤ ~100 chars>` plus an
-  optional `file:line` or doc link. Long detail never goes in the index; it goes
-  in the item's detail file, or a link to where it lives (code, doc, PR).
+  optional `file:line` or doc link. Long detail never goes in the index.
 - Statuses: `open`, `done`, `dropped`, `blocked`. Newest item first within
   each section.
 - Sections ordered by category code; omit empty sections.
+- A finding the phase did not cause carries `pre-existing:` at the start of its
+  title. Only the orchestra can tell, at mint time; the close step copies the
+  marker into the ticket or follow-up line verbatim.
+
+## Close
+
+At G3, before the MR is opened, the orchestra walks the ledger once. Every row that
+is still `open` or `blocked` in `F`/`T`/`R`/`I`/`U` goes to exactly one of:
+
+- **a ticket**, through the tracker skill the repo's CLAUDE.md names (the brief
+  carries the name). One item, one ticket; the ticket text is self-contained —
+  the ledger line plus whatever the detail file holds, paths and numbers inline,
+  because the ledger is about to be deleted. The ledger row gets the ticket id.
+- **a follow-up line in the MR description**, when the repo has no tracker — a
+  `## Follow-ups` section (or whatever section the repo's MR template provides
+  for this), one item per line, same self-contained rule, source id at the end:
+  `- **[bug] gateway drops SSE heartbeat under proxy buffering** — <symptom,
+  repro, impact>. (F-07, pre-existing)`
+- **accepted**: the thing is known and will not be fixed. That is a decision —
+  record it where the repo records decisions, and add one line to the spec
+  section it concerns. **Accepting is the user's call**: the G3 report lists the
+  rows the orchestra proposes to accept, and anything the user doesn't nod to is
+  ticketed instead.
+
+`D` rows need nothing — their record already exists. An open `Q` must not exist
+at close; one that does is a line in the G3 report, not something to invent an
+answer for.
+
+Then the file is left alone. `/sweep` deletes the whole work directory once the MR
+is merged; nothing in it is copied anywhere at that point.
 
 ## Behavior
 
@@ -236,12 +168,11 @@ later): mint IDs, write them to the ledger, and prefix every item in the chat
 response with its ID so the user sees the same IDs that were recorded.
 
 **When the user mentions an ID**: read the index, then the item's detail file if
-one exists, resolve the item, act on it.
-If the ID does not exist, say so — never guess which item was meant.
+one exists, resolve the item, act on it. If the ID does not exist, say so — never
+guess which item was meant.
 
 **When an item's state changes** (fixed, answered, abandoned): update its status
 in the ledger in the same turn the change happens, not in a batch later.
 
 **Overhead discipline**: do not load the ledger speculatively — read it only when
-minting, resolving a mentioned ID, or updating status. Keep the file lean enough
-that reading it costs less than re-deriving what it records.
+minting, resolving a mentioned ID, or updating status.

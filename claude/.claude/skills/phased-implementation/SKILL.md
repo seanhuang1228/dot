@@ -92,15 +92,23 @@ opts) when launching each subagent — don't leave them defaulted.
    change list, the test list, and any assumption the entry left open. Don't
    restate the entry and don't re-decide it; if you believe it's wrong, that's a
    question to the approver (step 0), not a different plan. Path:
-   - dispatched under an issue (the dispatch message names the issue directory):
-     `docs/design/<issue>/phases/NN-<slug>.md`, `NN` from the phase list in that
-     issue's `design.md`
-   - standalone (the user asked directly, no issue directory): `docs/plans/<slug>.md`
+   - dispatched under an issue (the dispatch message names the work directory,
+     an absolute path outside git under the main checkout's `.claude/work/`):
+     `<work dir>/phases/NN-<slug>.md`, `NN` from the phase list in that issue's
+     `design.md`. The dispatcher started you with `--add-dir <work dir>`; a
+     permission prompt on this write means it didn't — report that, don't work
+     around it.
+   - standalone (the user asked directly, no work directory):
+     `<main checkout>/.claude/work/plan-<slug>/plan.md`, created by you, gitignored
+     (add `.claude/work/` to `.git/info/exclude` if `git check-ignore` says it
+     isn't). Working files never go in git.
 
    Header lines: what this phase is, who the approver is, and a `status:` line
    (`submitted <date>` now; updated in step 4). Then:
-   - which acceptance criteria (AC ids) and which `docs/spec/` files this phase
-     covers — the approver checks the plan against those, so name them
+   - which acceptance criteria (AC ids) and which spec files this phase covers
+     (the dispatch's `Spec:` line; standalone, the repo's spec rule from its
+     `CLAUDE.md` — ask the user where the spec lives if it doesn't say) — the
+     approver checks the plan against those, so name them
    - what changes, file by file
    - a table of every hardcoded parameter this will introduce vs. every configurable
      one — this table is the point where "should this be configurable?" gets decided
@@ -174,10 +182,11 @@ opts) when launching each subagent — don't leave them defaulted.
    - **pass-criteria compliance**: does the implementation actually satisfy step 1's
      pass criteria, not just "does it compile and pass its own tests" — a subagent
      grading its own contract can miss criteria the tests didn't encode
-   - **`research/` paths outside `docs/design/`**: a comment, doc, or migration in
-     the diff that cites `research/<something>.md` is a finding. Those files are
-     deleted when the issue closes; the fact has to be inline (the number, the
-     endpoint behaviour) or cite the `D` row that settled it
+   - **work-directory paths in the diff**: a comment, doc, or migration that
+     cites `.claude/work/…`, `research/<something>.md`, `design.md` or a ledger
+     id (`D-03`, `42/F-07`) is a finding. Those files are deleted when the issue
+     closes; the fact has to be inline (the number, the endpoint behaviour) or
+     cite the repo's decision record that settled it
 
    Plus the profile's stack-specific review criteria **[profile]** — paste them into
    the review prompt rather than summarizing them.
@@ -209,7 +218,7 @@ opts) when launching each subagent — don't leave them defaulted.
 
 12. **Wrap up inline** (no subagent). Report briefly — to the approver via
     `SendMessage` when dispatched, to the user in chat when standalone: the commits
-    created (shas), any **deviations** from the plan or from `docs/spec/` (one line
+    created (shas), any **deviations** from the plan or from the spec (one line
     each — these live only in this session's head and are cheap to capture now; a
     behaviour change you did not rewrite into the spec is itself a finding, say so),
     and any **deferred/out-of-scope items** with one line of reason each. Don't
@@ -220,7 +229,7 @@ opts) when launching each subagent — don't leave them defaulted.
 
     A **rebase request** from the approver ("another phase landed first") arrives
     as a new turn: `git rebase <base-branch>` in your worktree, resolve conflicts
-    against `docs/spec/` (the spec wins, not either branch), re-run step 8's gates,
+    against the spec (the spec wins, not either branch), re-run step 8's gates,
     report the new HEAD. No merge commits.
 
     A **fix-up request** from the approver (findings from its phase check) arrives as

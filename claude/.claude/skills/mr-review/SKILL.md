@@ -26,10 +26,10 @@ Judge exactly three things, in this order:
    an error path that swallows; a contract change that callers don't follow.
 
 **Do not review against our own process.** This is the explicit rule for this
-skill: the repo's `docs/spec/`, `docs/design/`, ledger ids, `CLAUDE.md`
-conventions, commit-message shape, branch naming, phase structure — all of that
-is *our* workflow and none of it binds someone else's branch. Read `docs/spec/`
-if it helps you understand what the code is supposed to do, but a divergence
+skill: the repo's spec layout, work directories, ledger ids, decision records,
+`CLAUDE.md` conventions, commit-message shape, branch naming, phase structure —
+all of that is *our* workflow and none of it binds someone else's branch. Read
+the spec if it helps you understand what the code is supposed to do, but a divergence
 from it is only a finding when the code actually misbehaves because of it.
 Never write a comment whose substance is "this doesn't follow our convention".
 

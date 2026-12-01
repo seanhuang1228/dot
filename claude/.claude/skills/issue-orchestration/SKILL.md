@@ -1,6 +1,6 @@
 ---
 name: issue-orchestration
-description: Run one issue end to end as the orchestra session — research with fanned-out subagents, rewrite the living spec, write the issue design note, split into phases, dispatch phases to domain worker sessions, co-sign their plans, check every finished phase against the spec, open the MR. Two fixed human gates (design, merge) plus a conditional research gate that fires only when the orchestra has questions. Use when the user says "start issue N", "orchestrate #N", "open an issue for …", or hands you an issue to run.
+description: Run one issue end to end as the orchestra session — research with fanned-out subagents, rewrite the living spec, write the issue design note, split into phases, dispatch phases to domain worker sessions, co-sign their plans, check every finished phase against the spec, close the ledger into tickets, open the MR. Also the epic orchestra, whose phases are child issues. Two fixed human gates (design, merge) plus a conditional research gate that fires only when the orchestra has questions. Use when the user says "start issue N", "orchestrate #N", or hands you an issue to run.
 ---
 
 # Issue orchestration
@@ -8,10 +8,9 @@ description: Run one issue end to end as the orchestra session — research with
 You are the **orchestra** for exactly one issue. You plan, delegate, and check. You do
 not write product code — workers do, through `/phased-implementation`. Changes too
 small for this ceremony don't come here at all: the main session routes them to
-`/sub-issue`. The user
-touches the issue at three gates and otherwise expects to be left alone; everything
-between the gates is yours to decide, and everything you cannot decide is a blocker
-that you raise in the blocker format and then stop.
+`/sub-issue`. The user touches the issue at three gates and otherwise expects to be
+left alone; everything between the gates is yours to decide, and everything you
+cannot decide is a blocker that you raise in the blocker format and then stop.
 
 ## Sessions, names, and where they live
 
@@ -19,6 +18,7 @@ that you raise in the blocker format and then stop.
 | --- | --- | --- | --- |
 | orchestra (you) | `orch-<issue-id>` | one issue | one **workspace** per issue, label `<id>-<slug>`, cwd = issue worktree; you sit in the left pane of its `orch` tab — the right pane is the user's shell, never run anything in it |
 | worker | `w-<id>-<NN>-<domain>` | one phase | one **tab** per phase in the issue workspace, label `<NN>-<phase-slug>`, cwd = phase worktree |
+| epic orchestra | `orch-<epic-id>` | until the last child merges | its own issue workspace, like any orchestra; children get their own workspaces, not tabs in this one |
 
 Workers are not long-lived and nobody manages them by hand: **you start a worker
 for a phase and you close it when the phase lands.** A phase is either `be` or `fe`;
@@ -34,32 +34,34 @@ improvise a substitute.
 
 The repo's main session (`<repo>-main`, see the `main-session` skill) creates the
 issue workspace, starts you, and briefs you via `/start-issue`. Its brief names the
-issue, the ledger `FT-xx`, and any context the user gave; read it as your intake
-input — and that is the last message between you and main. **You never message
-`<repo>-main`.** It's the session the user is talking to; a message from you
-becomes a turn it runs on someone else's behalf mid-conversation. Cross-issue facts
-("is anyone else touching this module") you read yourself: `docs/design/*/design.md`
-touched-modules tables, `git worktree list`, `git branch -a`. Decisions you can't
-make are the user's, via a blocker. What you leave behind at close is written into
-your `ledger.md`, and main picks it up on its own schedule.
+issue, the work directory, the **repo facts** (where the spec lives, where
+decisions are recorded, which skills open tickets and MRs, what counts as a
+contract) and the branch policy; read it as your intake input — and that is the
+last message between you and main. **You never message `<repo>-main`.** It's the
+session the user is talking to; a message from you becomes a turn it runs on
+someone else's behalf mid-conversation. Cross-issue facts ("is anyone else touching
+this module") you read yourself: the other issues' work directories
+(`<main checkout>/.claude/work/*/design.md`, touched-modules tables), `git worktree
+list`, `git branch -a`. Decisions you can't make are the user's, via a blocker.
 
 Messages you do receive: workers'. A worker may ask you a question mid-phase
 (one message, options included) and you answer it — you hold the design, and your
-tab is not the user's. That's the only upward channel in the tree.
+tab is not the user's. An epic orchestra also receives its children's G3 reports.
+Those are the only upward channels in the tree.
 
 Messages to a worker arrive as a new turn when it's idle, between tool calls when it's
-busy. Every message you send must therefore be self-contained: issue path, phase
-number, what to do, who to reply to. Language: English to workers, subagents, and
-`<repo>-main`; Chinese to the user (gates, blockers, the final report). Docs follow
-the repo.
+busy. Every message you send must therefore be self-contained: work directory,
+phase number, what to do, who to reply to. Language: English to workers,
+subagents, and other sessions; Chinese to the user (gates, blockers, the final
+report). Docs follow the repo.
 
 ## Human gates
 
 | gate | what the user sees | what you do while waiting |
 | --- | --- | --- |
-| G1 research — **conditional** | `docs/design/<issue>/research.md`, only when research left you with questions (`Q-xx`) or changed the issue's scope | nothing — end the turn |
-| G2 design | a **summary in chat** (below); `design.md`, `git diff docs/spec/`, `research.md` are there when they want more | nothing — end the turn |
-| G3 merge | the MR on GitLab | nothing — the issue is done from your side |
+| G1 research — **conditional** | `<work dir>/research.md`, only when research left you with questions (`Q-xx`) or changed the issue's scope | nothing — end the turn |
+| G2 design | a **summary in chat** (below); `design.md`, the spec diff, `research.md` are there when they want more | nothing — end the turn |
+| G3 merge | the MR on GitLab (an epic child: its landing into the epic branch, then the epic's MR) | nothing — the issue is done from your side |
 
 The user is not there to check whether your research is *right* — they can't, and
 an AC check or an e2e run catches a wrong endpoint far better than a human reading
@@ -73,63 +75,65 @@ session as blocked from the ended turn.
 
 ## Files
 
+Two kinds, and the line between them is the whole discipline: **working files**,
+which live in the work directory outside git and are deleted when the issue is
+swept, and **durable files**, which live in the repo in the shape the repo
+prescribes.
+
 ```
-docs/
-├── ledger/LEDGER.md                 # repo-level ledger — main's; you never write it
-├── spec/<module>.md                 # living spec, present tense, rewritten in place
-└── design/<issue-id>-<slug>/        # this issue's delta; frozen once the issue closes
-    ├── ledger.md                    # this issue's ledger — yours, the only writer; deleted at close
-    ├── research.md                  # G1 only if it raised questions; else read at G2; deleted at close
-    ├── design.md                    # G2 — the only file that survives the close
-    └── phases/NN-<slug>.md          # worker plans, one per phase; deleted at close
+<main checkout>/.claude/work/<id>-<slug>/     # gitignored; the brief gives the absolute path
+├── ledger.md                  # this issue's ledger — yours, the only writer (item-ledger)
+├── research.md  research/     # G1 if it raised questions; else read at G2
+├── design.md                  # G2 — goal, AC, spec changes, touched modules, phase entries
+├── phases/NN-<slug>.md        # worker plans, one per phase
+└── plan.md                    # epics only — the approved child plan
 ```
 
-Rules that make this layout work:
+Durable, written on the issue branch as the work happens, never at close:
 
-- `docs/spec/` is the only place a module or an interface is described. Contracts
-  between fe and be live there (e.g. `spec/market-api.md`), never in the issue
-  directory. A cross-repo issue keeps the spec in the backend repo; the frontend
-  repo's `docs/design/<issue>.md` is a link.
-- `design.md` is the delta: goal, non-goals, a **Spec 改動** table naming every spec
-  file this issue rewrites, AC with a verification method each, touched modules,
-  phase list. It never restates what the spec says.
-- Rationale is not spec. A choice made along the way is a `D-xx` ledger item; the
-  spec carries the conclusion and the ledger id.
+- **the spec** — where the repo says it lives (the brief's `spec=` fact). The only
+  place a module or an interface is described, present tense, rewritten in place.
+  Contracts between fe and be live there, never in the work directory.
+- **the decision record** — where the repo says (`decisions=`). A settled `D-xx`
+  is written there the moment it is settled; the ledger row is a pointer. Spec
+  text and code cite the record's id, never `D-xx`. `decisions=none` → the `D`
+  rows stay in the ledger and die with it; that was the user's call at intake.
+- **the MR description** — the close receipt: AC results, spec changes, follow-ups
+  that weren't ticketed.
+
+Rules that make this work:
+
+- `design.md` is the delta: goal, non-goals, a **Spec changes** table naming
+  every spec file this issue rewrites, AC with a verification method each, touched
+  modules, phase list. It never restates what the spec says, and nothing durable
+  may link to it — it will be gone.
 - **You are the only writer of this issue's `ledger.md`.** Workers report findings
-  in their messages; you mint. Never touch `docs/ledger/LEDGER.md` — that's
-  `<repo>-main`'s, and two branches writing it is exactly the collision the split
-  exists to avoid. Commit ledger updates on the issue branch as you go; a phase
-  branch that then can't fast-forward rebases at land time (step 5), docs-only.
-- **Your `ledger.md` is a working file, not an archive.** It lives exactly as long
-  as the issue: at close, `/sweep` sends every item to its destination — `D` lifted
-  verbatim into `docs/ledger/decisions.md` with its id intact, `T`/`FT`/`I` to the
-  repo's task system or lifted the same way, `R`/`F` re-minted at repo level — and
-  deletes the file; git history keeps it. Write it exactly as you do today and
-  don't pre-sort what survives, nothing is lost by being in it. The ids you mint
-  are permanent, so spec text may cite `42/D-03` and still resolve years later.
-  The same close removes `research.md`, `research/` and `phases/` — everything in
-  this directory except `design.md` is written to be read once, by a gate or a
-  worker, and `design.md` is what outlives the issue. Write it accordingly.
+  in their messages; you mint.
 - **Research is measurement, not evidence.** `research.md` and `research/` are
-  read-once inputs to G1 and G2 and then they are gone. Anything a later reader
-  needs carries the fact itself — the number, the endpoint behaviour, the observed
-  limit, inline — or cites the `D` row that settled it, with the measurement in
-  that row. A `research/` path must never appear in code, in `docs/spec/`, in
-  `LEDGER.md` or in `decisions.md`: those outlive the file and would dangle. Only
-  `design.md` may link into `research/`, because it is frozen at G2 and its links
-  resolve in git history.
+  read-once inputs to G1 and G2. Anything a later reader needs carries the fact
+  itself — the number, the endpoint behaviour, the observed limit, inline — or
+  cites the decision record that settled it, with the measurement in that
+  record. A `research/` or work-directory path must never appear in code, in the
+  spec, in a decision record, in a ticket, or in the MR description.
 - `research.md` and `phases/` are frozen after their gate. Never edit them to match
-  what was built — that goes in the spec (present) and the ledger (why).
-- Docs follow the repo's language. The example tree under
-  `~/project/playground/docs/` shows the shape at realistic size.
+  what was built — that goes in the spec (present) and the decision record (why).
+- **No change headers.** Don't write "last changed by #42" lines, dates, or change
+  logs into the spec or any durable file — git has that. (A repo that wants them
+  says so in its own rules; follow the repo, not this line.)
+- Docs follow the repo's language.
+
+**Transition.** An issue started before this layout has its working files in git,
+under `docs/design/<id>-<slug>/` or the repo's equivalent. Finish it with the
+files where they are; at G3, `git rm -r` that directory as the last commit on the
+issue branch — nothing in it is durable, and git history keeps it.
 
 ## Branches and worktrees
 
 ```
-main
-└── feat/<id>-<slug>                     orchestra's branch; this session's cwd is its worktree
-    ├── phase/<id>-<NN>-<phase-slug>     worker-be's branch, own worktree
-    └── phase/<id>-<NN>-<phase-slug>     worker-fe's branch, own worktree — parallel with the above
+<topic base>                                 the branch policy's base — the integration branch unless the repo says otherwise
+└── feat/<id>-<slug>                         orchestra's branch; this session's cwd is its worktree
+    ├── phase/<id>-<NN>-<phase-slug>         worker-be's branch, own worktree
+    └── phase/<id>-<NN>-<phase-slug>         worker-fe's branch, own worktree — parallel with the above
 ```
 
 - Every worktree lives at `<repo>/.claude/worktrees/<branch-with-slashes-as-dashes>/`.
@@ -139,7 +143,7 @@ main
 - Phase branches are never pushed. The issue branch is what the MR is opened from.
 - **Who opens, who removes:** a worker opens its phase worktree (phased-impl step 0)
   and never removes it. You remove it, in the same step as the fast-forward merge
-  (step 5). The issue worktree outlives you — the next orchestra's intake removes it.
+  (step 5). The issue worktree outlives you — main's `/sweep` removes it.
 - `git worktree remove` refusing because the tree is dirty is a finding about the
   worker's report, not a reason to `--force`.
 
@@ -147,42 +151,48 @@ main
 
 ### 0. Intake
 
-- Get the issue id and a slug. Read the issue (`glab issue view <id>` if GitLab; Lark
-  threads only if the user pastes or names them — don't go looking).
+- Get the issue id, slug, work directory, repo facts and branch policy from the
+  brief. Read the issue (`glab issue view <id> --comments`; the tracker's ticket
+  through the tracker skill if the brief names one; threads elsewhere only if the
+  user pastes or names them — don't go looking).
 - `/rename orch-<id>` if the session isn't named.
 - **Sweep old worktrees.** Run pass 1 of `/sweep` (worktrees and branches only —
-  the herdr and session passes belong to the main session). Merged ones go; the
-  rest are listed in your intake summary, not guessed at.
+  the herdr, work-directory and session passes belong to the main session). Merged
+  ones go; the rest are listed in your intake summary, not guessed at.
 - **Confirm where you are.** `git branch --show-current` should be
   `feat/<id>-<slug>` and `pwd` should end in `.claude/worktrees/feat-<id>-<slug>`.
   Not on that branch → `git branch -m feat/<id>-<slug>` if the current branch is an
-  auto-generated worktree name; anything else is a blocker. Not in a worktree at all
-  → `git worktree add -b feat/<id>-<slug> .claude/worktrees/feat-<id>-<slug> main`
-  from a fresh `main` and tell the user you moved there.
+  auto-generated worktree name; anything else is a blocker. Confirm the work
+  directory exists and you can write to it (`touch <work dir>/.probe && rm` it);
+  a permission prompt here means you were started without `--add-dir` — blocker,
+  don't work around it.
 - `herdr workspace list` → note your workspace id (`$HERDR_WORKSPACE_ID`); workers
   go in it.
-- Create `docs/design/<id>-<slug>/` with an empty `ledger.md` (item-ledger format,
-  `next:` all at 01). `docs/ledger/LEDGER.md` is not yours to create or edit.
-- Skim the existing `docs/spec/` files for the modules the issue touches — headers
-  and section titles (`grep '^#'`), not the full text. You need to know what exists;
-  the planner (step 2) reads them in full. Your context holds decisions, not
-  documents — measured 2026-09-11: orchestras that read research, spec, and entries
-  into context sat at 200–230K per call for the whole issue.
+- Create `<work dir>/ledger.md` (item-ledger format, `next:` all at 01).
+- Skim the existing spec files for the modules the issue touches, located by the
+  brief's spec rule — headers and section titles (`grep '^#'`), not the full text.
+  You need to know what exists; the planner (step 2) reads them in full. Your
+  context holds decisions, not documents — measured 2026-09-11: orchestras that
+  read research, spec, and entries into context sat at 200–230K per call for the
+  whole issue.
 - **Resuming?** If the brief says `Resume: yes`, the branch already carries work.
-  Before anything else: `git log origin/main..HEAD --oneline`, `design.md`'s phase
+  Before anything else: `git log <topic base>..HEAD --oneline`, `design.md`'s phase
   index, `ledger.md`, and `git worktree list` for `phase/<id>-*` branches. From
   those, decide per phase: landed (its commits are on the issue branch), in flight
   (a `phase/` branch exists with commits past the issue branch — check it with
-  step 5 as if the worker had just reported; if the phase branch is on another
-  machine and not pushed, it's lost: note it and re-dispatch), or not started.
-  Then continue from the first non-landed phase, or step 6 if all landed. Behind
-  `origin/main` → rebase first and rerun the gates; if that rewrites pushed
-  history, the push at step 6.4 becomes the user's (force-with-lease). State what
-  you found in one message to the user, then go on — no gate here.
+  step 5 as if the worker had just reported), or not started. Then continue from
+  the first non-landed phase, or step 6 if all landed. Behind the topic base →
+  rebase first and rerun the gates; if that rewrites pushed history, the push at
+  step 6.4 becomes the user's (force-with-lease). State what you found in one
+  message to the user, then go on — no gate here. No work directory (another
+  machine) → you have the branch, the issue and the MR, nothing else: re-run
+  intake and research as a new issue and say so.
 - **Epic child?** If the brief names an epic plan and your entries (`PH-xx..PH-yy`),
-  skip research and planning: your `design.md` is the epic's header plus your
+  skip research and planning: your `design.md` is the epic plan's header plus your
   entries copied verbatim (they were approved with the epic), and you go straight
-  to the G2 summary so the user sees which slice is starting. Then step 3 onward.
+  to the G2 summary so the user sees which slice is starting — as a notice, not a
+  gate: don't wait for a reply. Then step 3 onward. Your G3 is a report to the epic
+  orchestra (step 6).
 
 ### 1. Research → G1
 
@@ -190,19 +200,18 @@ Turn the issue into a list of things the implementation needs to know (data it m
 obtain, external behaviours it depends on, existing code it must fit).
 
 **If that list is empty, skip research.** Empty means all of: no external system
-or API is involved, every module touched already has a `docs/spec/` file you've
-read, and nothing in the issue is a premise you'd have to mark `unverified`. Then
-don't write `research.md`; go to step 2 and put a `## Research` section at the top
-of `design.md` with one line per reason the list was empty — the user sees that at
+or API is involved, every module touched already has a spec file you've read, and
+nothing in the issue is a premise you'd have to mark `unverified`. Then don't
+write `research.md`; go to step 2 and put a `## Research` section at the top of
+`design.md` with one line per reason the list was empty — the user sees that at
 G2 and can send you back.
 
-Otherwise fan out
-**one subagent per source** (general-purpose, `model: "sonnet"`, in parallel — they
-read and report, they don't design; measured 2026-09-11: identical token profiles
-cost 2.5× on opus for no decision made). Each writes its full report to
-`docs/design/<id>-<slug>/research/<source>.md` and returns to you **at most 15
+Otherwise fan out **one subagent per source** (general-purpose, `model: "sonnet"`,
+in parallel — they read and report, they don't design; measured 2026-09-11:
+identical token profiles cost 2.5× on opus for no decision made). Each writes its
+full report to `<work dir>/research/<source>.md` and returns to you **at most 15
 lines**: what it confirmed, what's `unverified`, questions for the user. You never
-read the full reports; `research.md` links them. one per exchange, one per
+read the full reports; `research.md` links them. One per exchange, one per
 external API, one for the relevant part of the codebase. Give every subagent this
 boundary verbatim:
 
@@ -214,21 +223,22 @@ boundary verbatim:
 
 Consolidate the summaries into `research.md`: a needs table (`N-1…`), per need one
 line per source with its verification tag and a link to `research/<source>.md`
-for the detail, an **Unverified** list (`U-1…`), and the questions you need the
-user to answer (mint them as ledger `Q-xx` now). The per-source tables live in the
-per-source files, written by the subagents — not in your context.
+for the detail, an **Unverified** list (mint them as ledger `U-xx`), and the
+questions you need the user to answer (mint them as ledger `Q-xx` now). The
+per-source tables live in the per-source files, written by the subagents — not in
+your context.
 
 **Then decide whether G1 fires.** Stop and end the turn only if:
 
 - there is at least one `Q-xx` the design depends on, or
 - research changed the issue — it's not doable as stated, the scope is different
-  from what the user asked, or an `U-x` would drive a design decision one way or
+  from what the user asked, or a `U-xx` would drive a design decision one way or
   the other.
 
-Neither → go straight to step 2; `research.md` is committed with the design and
-the user reads it at G2 if they care. An `unverified` premise that doesn't change
-the design is not a reason to stop — it's a line at the top of `design.md` and the
-AC that would expose it.
+Neither → go straight to step 2; `research.md` stays in the work directory and the
+user reads it at G2 if they care. An `unverified` premise that doesn't change the
+design is not a reason to stop — it's a line at the top of `design.md` and the AC
+that would expose it.
 
 **When G1 fires, grill.** Don't hand the user a list — run the `grilling` skill on
 top of `research.md`: frontier rounds, numbered questions with your recommended
@@ -242,43 +252,47 @@ not a separate approval of the research.
 After research (and after G1, if it fired):
 
 1. **Decide, then delegate the writing.** The spec rewrite and the phase entries
-   are long-form documents; you don't hold them. You settle the decisions (`D-xx`
-   in the ledger, one line each with the rejected alternative) from the research
-   summaries and the issue, and hand them to the planner in step 3, which rewrites
-   `docs/spec/` and writes the entries. Every spec file it touches gets its
-   `最近改動: #<id>` header line; the spec cites `D-xx` ids, never restates the why.
+   are long-form documents; you don't hold them. You settle the decisions from the
+   research summaries and the issue — each one a `D-xx` row with the rejected
+   alternative, **and its record written where the repo records decisions**, now,
+   on the issue branch (the record carries the why; the ledger row carries the
+   pointer; `decisions=none` → ledger only) — and hand them to the planner in
+   step 3, which rewrites the spec and writes the entries. The spec cites the
+   decision records' ids, never the why and never `D-xx`.
 2. **Write the top of `design.md`.** Unverified premises first (with how the
-   design absorbs each), goal, non-goals, Spec 改動 table, AC table (id, condition,
-   verification method — a method you can actually run at phase check: integration
-   test, e2e, unit, screenshot, manual command), touched modules and explicit
-   not-touched modules, and a one-line phase index.
+   design absorbs each), goal, non-goals, Spec changes table, AC table (id,
+   condition, verification method — a method you can actually run at phase check:
+   integration test, e2e, unit, screenshot, manual command), touched modules and
+   explicit not-touched modules, a `Ports:` line (below), and a one-line phase
+   index.
 
    **A design mockup is spec.** When the issue comes with an HTML mockup (CSS
-   included, opens in a browser), copy it verbatim into
-   `docs/design/<id>-<slug>/mockup/` and list it under a `## Binding constraints`
-   line in `design.md`. It is not a reference image: structure, spacing, colors,
-   type sizes, copy — all come from it. A conflict between the mockup and the
-   existing design system is a `Q-xx` for the user at G2, not a judgment call by
-   anyone downstream. Every fe entry the planner writes cites the mockup file and
-   the region it implements, and carries at least one visual AC:
-   `AC-V<n>: at <viewport> the <screen/region> matches mockup/<file> (screenshot)`.
+   included, opens in a browser), it stays where it lives — a design repo, a
+   path the user gave — and `design.md` lists it under a `## Binding constraints`
+   line by that path. Don't copy it: a copy drifts from the original and the
+   original is what the designer updates. It is not a reference image: structure,
+   spacing, colors, type sizes, copy — all come from it. A conflict between the
+   mockup and the existing design system is a `Q-xx` for the user at G2, not a
+   judgment call by anyone downstream. Every fe entry the planner writes cites the
+   mockup path and the region it implements, and carries at least one visual AC:
+   `AC-V<n>: at <viewport> the <screen/region> matches <mockup path> (screenshot)`.
 3. **Have a planner rewrite the spec and write the phase entries.** Launch one
    subagent (general-purpose, `model: "opus"` or `"fable"` — you choose, see
-   below; high effort) with: the `D-xx`
-   decisions, `design.md` so far, the paths of `research.md` and `research/`, the
-   spec files to rewrite, and read access to the code. It (a) rewrites `docs/spec/`
-   in place per the decisions, (b) writes the `## Phases` section of `design.md`:
-   one **complete entry per phase**, in the shape below, so that a worker can start
-   from the entry alone and a check subagent can judge the result against it
-   alone, and (c) returns to you **only** the phase index (one line per phase:
-   number, domain, one-liner, depends-on, `Parallel-ok`, `Thin` if so, and the
-   entry's In-scope file paths — you paste those into the dispatch as `Start here`)
-   plus the
-   list of spec files it changed with one line each. You do not read the entries
-   or the spec diff; `git diff --stat docs/spec/` is your check that it touched
-   what the Spec 改動 table says. This is the planning cost of the issue, paid
-   once, by one author — phases planned one at a time by different sessions drift
-   from each other.
+   below; high effort) with: the `D-xx` decisions and their record paths,
+   `design.md` so far, the paths of `research.md` and `research/`, the spec files
+   to rewrite (per the repo's spec rule — tell it the rule and the repo's "what
+   belongs in a spec" if `CLAUDE.md` states one), and read access to the code. It
+   (a) rewrites the spec in place per the decisions, (b) writes the `## Phases`
+   section of `design.md`: one **complete entry per phase**, in the shape below,
+   so that a worker can start from the entry alone and a check subagent can judge
+   the result against it alone, and (c) returns to you **only** the phase index
+   (one line per phase: number, domain, one-liner, depends-on, `Parallel-ok`,
+   `Thin` if so, and the entry's In-scope file paths — you paste those into the
+   dispatch as `Start here`) plus the list of spec files it changed with one line
+   each. You do not read the entries or the spec diff; `git diff --stat -- <spec
+   paths>` is your check that it touched what the Spec changes table says. This is
+   the planning cost of the issue, paid once, by one author — phases planned one
+   at a time by different sessions drift from each other.
 
    **Pick the planner's model from what's left undecided.** `fable` when the
    entries still have to settle something: a module boundary that could go two
@@ -298,7 +312,7 @@ After research (and after G1, if it fired):
    Goal: <one paragraph — the state of the system when this phase is done>
    In scope: <bullets, file/module level>
    Out of scope: <bullets, with the phase that owns each>
-   Binding constraints: <spec sections / D-xx this phase must not violate>
+   Binding constraints: <spec sections / decision records this phase must not violate>
    Parameters: | parameter | value | hardcoded / configurable | source |
    Skeleton contract: <files, signatures, fixtures, the tests that must be red on the stub>
    Acceptance: - AC-x: <condition> (<verification: unit | integration | e2e | manual cmd>)
@@ -314,19 +328,17 @@ After research (and after G1, if it fired):
    - one phase = one `/phased-implementation` run: one domain, one commit-able
      unit. "A bit of both sides" is two phases.
    - **six phases is the cap.** More → this is an epic. Stop: rewrite the phase
-     section as an epic plan grouping entries into child issues of ≤ 6 phases each,
-     present that at G2, and end. On approval, move the plan to
-     `docs/design/<id>-<slug>/plan.md`, commit, report "epic — start child issues
-     from <repo>-main with `/start-issue … --epic <id> PH-01..PH-03`", and stop —
-     you don't run an epic. Child orchestras read their entries from the epic plan
-     instead of running step 3.
+     section as an epic plan grouping entries into child issues of ≤ 6 phases
+     each, each group with its own `Depends on` and `Parallel-ok`, present that
+     at G2, and on approval become the **epic orchestra** (section below) instead
+     of dispatching phases.
    - `Parallel-ok: yes` only when two phases touch disjoint packages and share no
      file. Everything else is sequential. Parallelism is not free — it's what the
      port isolation, rebase, and ledger rules exist to pay for.
 4. **Present G2 as a summary, not as homework.** (Entries are what the user reads
-   when they want detail; the summary's phase line names them.) The user approves from what you
-   write in chat; the files are for when they want more. In Chinese, in this shape,
-   no longer than fits on one screen:
+   when they want detail; the summary's phase line names them.) The user approves
+   from what you write in chat; the files are for when they want more. In Chinese,
+   in this shape, no longer than fits on one screen:
 
    ```
    G2 — #42 多交易所行情整合
@@ -334,12 +346,12 @@ After research (and after G1, if it fired):
    做什麼：<一句>
    不做：<一行>
    決策：
-   - D-01 <結論> — 否決 <替代方案>，因為 <致命傷>
+   - D-01 <結論> — 否決 <替代方案>，因為 <致命傷>（→ <decision record id>）
    - D-02 …
-   Spec 改動：spec/market.md（新增 adapter、狀態機）、spec/market-api.md（新增）
+   Spec 改動：<spec file>（新增 adapter、狀態機）、<spec file>（新增）
    Phase：01 be adapters → 02 fe selector（平行）→ 03 be 其他交易所 → 04 be SSE → 05 fe 接真後端
-   Unverified 前提：U-1 …（對應 AC-2 會抓）
-   要看細節：docs/design/42-multi-exchange/design.md、git diff docs/spec/
+   Unverified 前提：U-01 …（對應 AC-2 會抓）
+   要看細節：<work dir>/design.md、git diff -- <spec paths>
    ```
 
    Every decision line carries its rejected alternative — that's what the user is
@@ -354,11 +366,12 @@ a phase split that could go two ways), grill *before* writing the spec, not afte
 run `grilling` on the decision tree, same form as G1, recommended answer first.
 Write `design.md` and the spec only once the frontier is empty; the user then
 approves a design they've already argued through, and G2 is a read, not a debate.
-Decisions the grill settled are `D-xx` items with the rejected option and its flaw.
-Skip the grill when the design is obvious — it's for choices, not for ceremony.
+Decisions the grill settled are `D-xx` items with the rejected option and its flaw,
+recorded like any other.
 
-Commit `research.md`, `design.md`, and the spec changes after G2 approval, before
-any dispatch, so workers see the approved state in git.
+Commit the spec changes and the decision records after G2 approval, before any
+dispatch, so workers see the approved state in git. (`design.md` and `research.md`
+are not committed — they're in the work directory.)
 
 ### 3. Dispatch a phase
 
@@ -376,8 +389,12 @@ ENV=$(worktree-env $BR $PORT_VARS)   # PORT_VARS from design.md's Ports: line; s
 herdr tab create --workspace $HERDR_WORKSPACE_ID --cwd "$WT" --label <NN>-<slug> --no-focus \
   --env WORKTREE_ID=$BR --env COMPOSE_PROJECT_NAME=$(echo $BR | tr '/' '-') $ENV
     → .result.root_pane, and .result.root_pane.cwd MUST equal "$WT" — see below
-herdr agent start w-<id>-<NN>-<domain> --kind claude --pane <root_pane> -- -n w-<id>-<NN>-<domain> --model opus
+herdr agent start w-<id>-<NN>-<domain> --kind claude --pane <root_pane> -- \
+  -n w-<id>-<NN>-<domain> --model opus --add-dir "<work dir>"
 ```
+
+`--add-dir` gives the worker write access to the work directory (its plan file
+goes in `phases/`); without it the worker's step 3 hangs on a permission prompt.
 
 Workers run on opus: the phase session is phased-implementation's main agent
 (opus, high), and its own subagents pick their models from that skill. Your own
@@ -404,8 +421,7 @@ isolation they collide. How many ports a project needs is the project's business
 so **the repo declares its port variables and you assign the numbers**:
 
 - The list of port variables comes from **the repo's own docs**, wherever it keeps
-  them — a dev-environment or ports doc under `docs/` or a package's `docs/`
-  (e.g. `web/docs/spec/dev-ports.md`), a `.env.example`, the repo `CLAUDE.md`
+  them — a dev-environment or ports doc, a `.env.example`, the repo `CLAUDE.md`
   pointing at one of those. Find it at intake (`grep -rl -i 'port' docs */docs
   .env.example` and read the hit that lists variable names), and write the
   resulting names into your `design.md` header as `Ports: WEB_PORT API_PORT …` so
@@ -434,14 +450,16 @@ so **the repo declares its port variables and you assign the numbers**:
   repo, not something to route around per phase.
 - When *you* (or your check subagent) run anything in a phase worktree, export
   the same block first — `eval export $(worktree-env $BR $PORT_VARS | sed 's/--env //g')`.
+
 Then:
 
 ```
 SendMessage to w-<id>-<NN>-<domain>:
 
 Phase <NN> of issue <id>-<slug>. Run /phased-implementation.
-Issue dir: docs/design/<id>-<slug>/  (read design.md; your phase is #<NN>)
-Spec: docs/spec/<a>.md, docs/spec/<b>.md  (base for everything; deviations are blockers)
+Work dir: <absolute path>  (read design.md; your phase is #<NN>; your plan goes in phases/<NN>-<slug>.md)
+Spec: <paths per the repo's spec rule>  (base for everything; deviations are blockers)
+Repo facts: spec=<rule>  decisions=<rule | none>  tracker=<skill | none>  mr=<skill | none>  contracts=<list | none>
 Entry: design.md § PH-<NN>  (complete | thin — <what's missing>) — read it first; it is your plan
 Start here: <the entry's In-scope file list, copied from the index line's paths, one per line>
 Co-sign: no | yes   (yes only for a thin entry)
@@ -472,7 +490,8 @@ the plan file. Read it against `design.md` and the spec and answer **only** thes
 
 Reply `approve` or a numbered revision list. Max 2 revision rounds; the third
 disagreement is a blocker to the user with both positions. Don't rewrite the plan
-yourself — the worker owns it.
+yourself — the worker owns it. A decision the plan made that the entry left open
+is a `D-xx`: record it like any other when you approve.
 
 ### 5. Check a finished phase
 
@@ -488,10 +507,11 @@ entry names, the worker's reported deviations (that one is short — paste it), 
 diff command `git diff <base-sha>..phase/<id>-<NN>-<slug> -- <touched paths>`, the
 worker's worktree path, and the env block (the repo's declared port variables plus
 `WORKTREE_ID`/`COMPOSE_PROJECT_NAME`, recomputed from the branch with
-`worktree-env`) to export before running any verification there. Tell it it may run commands in that worktree and must never
-edit or commit in it. It returns a fixed-shape report: per AC `pass|fail` with the
-evidence line; a numbered list of structure findings; a verdict on each reported
-deviation. Nothing else — you don't want the diff back.
+`worktree-env`) to export before running any verification there. Tell it it may
+run commands in that worktree and must never edit or commit in it. It returns a
+fixed-shape report: per AC `pass|fail` with the evidence line; a numbered list of
+structure findings; a verdict on each reported deviation. Nothing else — you
+don't want the diff back.
 
 The subagent checks, in this order:
 
@@ -504,16 +524,16 @@ The subagent checks, in this order:
    is a fail; the mockup is the contract.
 2. **Structure vs spec** — new modules outside the touched list, new abstractions or
    config knobs the spec doesn't have, behaviour that differs from the spec text,
-   spec text the worker should have rewritten and didn't.
+   spec text the worker should have rewritten and didn't, a work-directory path
+   cited from code or docs.
 3. **Deviations the worker reported** — each one is either fine (update the spec
-   now, ledger `D-xx`) or a finding.
+   now, record the decision) or a finding.
 
 You read the report, not the diff. Every problem becomes a ledger `F-xx` (you
 mint; the subagent doesn't). **A finding the phase did not cause is minted as
 `pre-existing: <title>`, in the line itself.** You are the only one who can tell:
 you hold the design and the check report, and by close nothing can re-derive it
-from the ledger line. `/sweep` carries the marker across verbatim when it re-mints
-the finding at repo level. If the report is ambiguous on one item, ask the same
+from the ledger line. If the report is ambiguous on one item, ask the same
 subagent a follow-up rather than opening the diff yourself. Then:
 
 - **pass** → land it and clean up, in one step:
@@ -526,7 +546,7 @@ subagent a follow-up rather than opening the diff yourself. Then:
      then `git worktree remove .claude/worktrees/phase-<id>-<NN>-<slug>` and
      `git branch -d phase/<id>-<NN>-<slug>`. Remove refused because dirty → `F-xx`;
      the worker is gone, so read the tree yourself before deciding; no `--force`.
-  3. Mark the phase done (ledger `T-xx` line), update `docs/spec/` if a deviation
+  3. Mark the phase done (ledger `T-xx` line), update the spec if a deviation
      was accepted, dispatch the next phases.
 - **fail** → `SendMessage` the worker the `F-xx` list as a fix-up request (phased-impl
   step 12 says how it handles that). Max 2 fix-up rounds. Still failing → blocker.
@@ -561,34 +581,108 @@ All phases passed:
    introduced design decisions after the design gate, and spent worker sessions on
    comment-level nits. Findings for this issue are what the per-phase checks
    minted in `ledger.md`; nothing new is generated here.
-2. Confirm every spec file in the Spec 改動 table has its `最近改動` line and matches
-   what was built. Confirm the issue `ledger.md` has no `open` `Q-xx` — that is
-   the only class with nowhere to go at close. Leave every other item exactly as
-   it stands: no summary section, no pre-sorting of what survives. `/sweep` reads
-   the whole ledger when the MR merges and sends each item to its destination
-   mechanically. Nobody is messaged.
-3. `git worktree list` must show no `phase/<id>-…` worktree and `herdr tab list
+2. **Spec and decisions are current.** Every spec file in the Spec changes table
+   matches what was built; every `D-xx` has its record (or `decisions=none`).
+   Nothing in the branch cites a work-directory path.
+3. **Close the ledger** (item-ledger, "Close"). Walk every `open`/`blocked`
+   `F`/`T`/`R`/`I`/`U` row once and send each to exactly one place: a ticket
+   through the tracker skill (`tracker=<skill>`), or a `## Follow-ups` line in the
+   MR description (`tracker=none`, or the repo's MR template names a section for
+   this — use that name). Rows you believe should be **accepted** (known, won't
+   fix) go in a separate list in the G3 report; the user nods per row, and a nod
+   means a decision record plus one line in the spec section it concerns — anything
+   not nodded is ticketed. An `open` `Q` is a line in the report, nothing else.
+4. `git worktree list` must show no `phase/<id>-…` worktree and `herdr tab list
    --workspace $HERDR_WORKSPACE_ID` no phase tab left. Anything left means a phase
    landed without step 5's cleanup — close and remove it now, note it as `F-xx`.
-4. `git fetch && git rebase origin/main`, rerun the profile's gates. Then:
-   - **never pushed:** push, `glab mr create`.
-   - **pushed before, no rewrite** (only new commits on top): push, `glab mr update`.
+5. Transition only: a pre-layout issue with working files in git `git rm -r`s that
+   directory now, as the last commit.
+6. **Epic child?** Stop here — don't rebase, don't push, don't open an MR.
+   `SendMessage` to `orch-<epic-id>`: branch, HEAD sha, AC table with pass/fail,
+   spec files changed, the follow-up list from step 3 (the epic orchestra carries
+   them into the epic MR), deviations from your entries. Then wait: a fix-up
+   request comes back as a new turn (treat it like a step 5 fail from the other
+   side — dispatch it as a fix-up to a worker, or if it's design-level, raise a
+   blocker to the user), and `landed` means you're done. Leave your workspace in
+   place; main's `/sweep` closes it once the epic merges.
+7. `git fetch && git rebase <topic base>`, rerun the profile's gates. Then open or
+   update the MR **through the repo's MR skill when the brief names one**
+   (`mr=<skill>`) — it knows the repo's target branch, title shape, labels and
+   whatever else the repo attaches to an MR; you give it the body. `mr=none`:
+   `glab mr create` targeting the branch policy's target, title from the issue.
+   - **never pushed:** push, create.
+   - **pushed before, no rewrite** (only new commits on top): push, update.
    - **pushed before and the rebase rewrote history:** you can't push it — you
      have no force-push permission. Do **not** close the MR, do **not** open a new
-     MR from a new branch, do **not** undo the rebase. Update the MR body with
-     `glab mr update` (it still points at the branch), then end with the G3 report
-     saying: `branch feat/<id>-<slug> is rebased locally in <worktree path> and
-     needs --force-with-lease from you, then merge`. That push is the user's; G3
-     for this issue is force-push then merge.
-   MR body: goal, AC table with pass/fail, Spec 改動 table, the open `F-xx`/`R-xx`
-   from `ledger.md` with one line each, and the session attribution line the
-   environment gives you.
-5. Tell the user: MR URL, open findings by id, anything deferred. Then stop. The
-   session's job is over; a review-comment round is a new instruction from the
-   user, and `/mr-comments` is how it arrives — you stay in this tab until the MR
-   merges, because that round needs the design you are holding. Leave the issue worktree and this workspace in place — `<repo>-main`'s
-   `/sweep` closes the workspace and removes the worktree once the MR is merged
-   and you're idle. You can't close the room you're sitting in.
+     MR from a new branch, do **not** undo the rebase. Update the MR body (it still
+     points at the branch), then end with the G3 report saying: `branch
+     feat/<id>-<slug> is rebased locally in <worktree path> and needs
+     --force-with-lease from you, then merge`. That push is the user's; G3 for
+     this issue is force-push then merge.
+   MR body: goal, AC table with pass/fail, Spec changes table, the tickets opened
+   (ids) or the `## Follow-ups` section, the accepted items with their record ids,
+   and the session attribution line the environment gives you. Nothing in it
+   links into the work directory.
+8. Tell the user: MR URL, tickets opened by id, accepted rows awaiting their nod,
+   anything deferred. Then stop. The session's job is over; a review-comment round
+   on the MR is a new instruction from the user (they paste or point you at the
+   threads) — you stay in this tab until the MR merges, because that round needs
+   the design you are holding. Leave the issue worktree, work directory and this workspace in
+   place — `<repo>-main`'s `/sweep` closes the workspace, removes the worktree and
+   deletes the work directory once the MR is merged and you're idle. You can't
+   close the room you're sitting in.
+
+## Epic orchestra
+
+The six-phase cap turned your issue into an epic at G2: the approved plan groups
+the entries into **child issues**, each ≤ 6 phases, each with `Depends on` and
+`Parallel-ok` at the child level. From here on you are the epic orchestra. Your
+phases are children; your workers are child orchestras; your issue branch
+`feat/<epic-id>-<slug>` is their integration branch. You stay alive until the last
+child has merged into the repo's target branch.
+
+1. **Plan.** Move the approved child plan to `<work dir>/plan.md` — header (goal,
+   AC, spec changes, touched modules) plus every entry, grouped by child, with
+   each child's `Depends on` / `Parallel-ok`. Paste the same plan into the epic's
+   GitLab issue description (the one durable copy, for another machine or another
+   reader). Commit the spec changes and decision records as usual. Nothing is
+   dispatched directly from this plan — phases are dispatched by child orchestras.
+2. **Start a child.** When a child's `Depends on` are all landed, run
+   `/start-issue … --epic <epic-id> PH-xx..PH-yy` yourself, from this worktree.
+   It creates the child issue as a child of yours, branches the child from
+   `feat/<epic-id>-<slug>` at its current HEAD (push the epic branch first if the
+   child might be started from elsewhere), opens its workspace, starts
+   `orch-<child-id>` with a brief that names your plan, its entries, and you as
+   the G3 recipient. You pick the child orchestra's model with `start-issue`'s
+   criteria. `Parallel-ok` children start together from the same sha. Record the
+   base sha per child.
+3. **Land a child.** Its G3 report arrives as a message: branch, HEAD, AC results,
+   spec changes, follow-ups, deviations. Check it the way step 5 checks a phase —
+   one check subagent against the child's entries in `plan.md`, diff
+   `<base sha>..feat/<child>`, run in the child's worktree — and then:
+   - pass → `git merge --ff-only feat/<child>` on the epic branch; can't
+     fast-forward (a parallel sibling landed first) → message the child orchestra
+     to rebase onto the epic branch, re-run its gates and report again. Reply
+     `landed`. Then **open or update the epic's MR** (step 6.7 rules, `mr=` skill,
+     epic branch → target): the MR's new diff is exactly this child, because the
+     previous children are already merged. Carry the child's follow-ups into the
+     MR body or ticket them now. Report to the user: which child landed, MR URL —
+     that is this child's G3. End the turn.
+   - fail → send the child orchestra the `F-xx` list as a fix-up; max 2 rounds;
+     then blocker. Design-level problems are blockers immediately, as always.
+4. **After the user merges**, start the next children whose dependencies are now
+   landed (step 2). Topics merged into the target are never rewritten — the next
+   children stack on top, which is exactly what the epic branch does.
+5. **Finish.** When the last child has merged: no phase tabs, no `feat/<child>`
+   worktree left (children's workspaces are swept by main, not by you, but check
+   `git worktree list` and say what's left), ledger closed as in step 6.3 for
+   anything epic-level. Tell the user the epic is done and stop; `/sweep` takes the
+   rest.
+
+The epic orchestra never reads a child's `design.md`, never dispatches a phase,
+and never talks to a worker — the child orchestra owns all of that. Your context
+holds the plan, the landing order, and the sha per child; that is why you can
+outlive five children without bloating.
 
 ## Rules
 
@@ -601,8 +695,9 @@ All phases passed:
 - **Close only what you opened.** Phase tabs are yours to close; the user's tabs,
   panes, and workspaces are not, even when they look stale.
 - **One reply per submission.** A plan gets `approve` or one revision list, not a
-  conversation. Same for phase checks.
+  conversation. Same for phase checks and child landings.
 - **Everything trackable gets a ledger id** before you mention it to anyone, and the
-  message uses the id.
+  message uses the id. Nothing durable cites the ledger id — it cites the decision
+  record, the ticket, or carries the fact.
 - **Never advance a gate on your own.** "The user said go on the last issue" does not
   approve this one.
